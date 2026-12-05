@@ -1,0 +1,60 @@
+name: UI Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Suite (smoke | regression | testng | cucumber)"
+        default: regression
+      env:
+        description: "Environment (config/env/<env>.properties)"
+        default: dev
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Run tests
+        env:
+          # Secrets for non-demo environments (override config/env/*.properties)
+          USER_ADMIN_EMAIL: ${{ secrets.USER_ADMIN_EMAIL }}
+          USER_ADMIN_PASSWORD: ${{ secrets.USER_ADMIN_PASSWORD }}
+        run: >
+          mvn -B clean test -Pci
+          -Dsuite=${{ github.event.inputs.suite || 'regression' }}
+          -Denv=${{ github.event.inputs.env || 'dev' }}
+          -Dbrowser=${{ matrix.browser }}
+          -Dthreads=4
+
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-${{ matrix.browser }}
+          path: target/allure-results
+
+      - name: Upload screenshots & logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-${{ matrix.browser }}
+          path: |
+            target/screenshots
+            target/logs
+            target/cucumber-reports
+          if-no-files-found: ignore

@@ -1,0 +1,14 @@
+{
+  "invalidLogins": [
+    { "id": "TC03", "description": "Unregistered email, valid password", "email": "wronguser@example.com", "password": "123456",        "expected": "ERROR_MESSAGE" },
+    { "id": "TC04", "description": "Valid email, wrong password",        "email": "admin@example.com",     "password": "wrongpassword", "expected": "ERROR_MESSAGE" },
+    { "id": "TC05", "description": "Unregistered email, wrong password", "email": "wronguser@example.com", "password": "wrongpassword", "expected": "ERROR_MESSAGE" },
+    { "id": "TC06", "description": "Empty email",                        "email": "",                      "password": "123456",        "expected": "STAY_ON_LOGIN_PAGE" },
+    { "id": "TC07", "description": "Empty password",                     "email": "admin@example.com",     "password": "",              "expected": "STAY_ON_LOGIN_PAGE" },
+    { "id": "TC08", "description": "Empty email and password",           "email": "",                      "password": "",              "expected": "STAY_ON_LOGIN_PAGE" }
+  ],
+  "securityPayloads": [
+    "' OR 1=1 --",
+    "<script>alert('xss')</script>"
+  ]
+}

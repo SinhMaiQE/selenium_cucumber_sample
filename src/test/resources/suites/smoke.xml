@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<!-- Smoke: TestNG group "smoke" + Cucumber scenarios tagged @smoke
+     (tag filter is set by the Maven "smoke" profile: mvn test -Psmoke). -->
+<suite name="CRM Smoke" parallel="methods" thread-count="3" data-provider-thread-count="3">
+    <listeners>
+        <listener class-name="com.crm.automation.testng.listeners.ExecutionListener"/>
+        <listener class-name="com.crm.automation.testng.listeners.RetryTransformer"/>
+        <listener class-name="com.crm.automation.testng.listeners.ParallelismListener"/>
+    </listeners>
+
+    <test name="TestNG smoke">
+        <groups>
+            <run>
+                <include name="smoke"/>
+            </run>
+        </groups>
+        <packages>
+            <package name="com.crm.automation.testng.tests.*"/>
+        </packages>
+    </test>
+
+    <test name="Cucumber smoke">
+        <classes>
+            <class name="com.crm.automation.bdd.runners.CucumberTestRunner"/>
+        </classes>
+    </test>
+</suite>

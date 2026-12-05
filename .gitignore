@@ -1,8 +1,12 @@
 target/
 .allure/
+allure-results/
 *.class
 .idea/
 *.iml
 *.log
-.DS_Store
 logs/
+.DS_Store
+# Local secrets / overrides
+.env
+src/test/resources/config/env/*.local.properties

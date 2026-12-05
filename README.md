@@ -1,304 +1,215 @@
-# 🔐 CRM Login Automation Framework
+# CRM Automation Framework
 
-Enterprise-grade automation test framework for the **Login** feature of the CRM application ([crm.anhtester.com](https://crm.anhtester.com/admin/authentication)).
-
-Built with **Selenium 4 + TestNG + Cucumber + Allure Report**.
-
----
-
-## 📋 Table of Contents
-
-- [Requirements](#-requirements)
-- [Quick Start](#-quick-start)
-- [Project Structure](#-project-structure)
-- [Architecture](#-architecture)
-- [Test Cases](#-test-cases)
-- [Configuration](#-configuration)
-- [Allure Report](#-allure-report)
-- [FAQ](#-faq)
-- [Tech Stack](#-tech-stack)
+UI automation for the CRM application ([crm.anhtester.com](https://crm.anhtester.com/admin/authentication)),
+built with **Selenium 4 + TestNG + Cucumber + Allure**, using a layered (clean) architecture
+designed to grow from one module (Login) to the whole application.
 
 ---
 
-## 🛠 Requirements
+## Quick start
 
-| Tool | Minimum Version | Check |
-|------|-----------------|-------|
-| **Java JDK** | 17+ | `java -version` |
-| **Maven** | 3.8+ | `mvn -version` |
-| **Browser** | Chrome / Firefox / Edge (latest) | Auto-managed by Selenium Manager |
-
-> **Note:** Selenium Manager (built-in since Selenium 4.6+) handles driver downloads automatically — no manual ChromeDriver installation needed.
-
----
-
-## 🚀 Quick Start
-
-### 1. Clone & Run
+Requirements: **JDK 17+**, **Maven 3.8+**, Chrome/Firefox/Edge. Selenium Manager downloads drivers automatically.
 
 ```bash
-git clone <repository-url>
-cd crm-login-automation
-mvn clean test
-```
-
-### 2. Run a specific test
-
-```bash
-mvn test -Dtest=LoginTest#testLoginSuccess
-```
-
-### 3. Run with custom browser (CI/CD override)
-
-```bash
-mvn clean test -Dbrowser=firefox -Dheadless=true
-```
-
-### 4. Run Cucumber tests only
-
-```bash
-mvn test -Dtest=TestRunner
-```
-
-### 5. View Allure Report
-
-```bash
-mvn allure:serve
+mvn clean test                       # full regression (TestNG + Cucumber), headed Chrome
+mvn clean test -Pci                  # headless, no screen recording (CI)
+mvn clean test -Psmoke               # smoke only: TestNG group "smoke" + Cucumber @smoke
+mvn clean test -Dsuite=testng        # TestNG tests only
+mvn clean test -Dsuite=cucumber -Dcucumber.filter.tags="@login and not @wip"
+mvn clean test -Dbrowser=firefox -Dthreads=6
+mvn clean test -Denv=staging         # loads config/env/staging.properties
+mvn allure:serve                     # open the Allure report
 ```
 
 ---
 
-## 📁 Project Structure
+## Architecture
+
+```
+            ┌──────────────────────────────────────────────────────┐
+  tests     │ testng/  (TestNG tests, listeners, data providers)   │   src/test/java
+            │ bdd/     (features, steps, hooks, DI context)        │
+            └───────────────┬──────────────────────────────────────┘
+                            │ depends on
+            ┌───────────────▼──────────────────────────────────────┐
+  app       │ pages/  flows/  models/  data/  routes/              │   src/main/java
+  (CRM)     │ "what the CRM looks like and how users do things"    │   com.crm.automation.app
+            └───────────────┬──────────────────────────────────────┘
+                            │ depends on
+            ┌───────────────▼──────────────────────────────────────┐
+  core      │ config/ driver/ ui/ data/ reporting/ lifecycle/      │   src/main/java
+  (generic) │ knows nothing about the CRM — reusable for any app   │   com.crm.automation.core
+            └──────────────────────────────────────────────────────┘
+```
+
+Dependencies point **downwards only**: `core` never imports `app` and `app` never imports TestNG or Cucumber.
+This makes the core reusable (it could be extracted into its own Maven module) and lets
+TestNG and Cucumber share all page objects, flows and data.
+
+### Project layout
 
 ```text
-crm-login-automation/
-├── pom.xml                                  # Maven config & dependencies
-├── README.md
-├── .gitignore
-│
-└── src/test/
-    ├── java/
-    │   ├── base/
-    │   │   ├── BasePage.java                # 30+ reusable DOM interaction methods
-    │   │   ├── BaseTest.java                # TestNG lifecycle (setup/teardown)
-    │   │   └── DriverFactory.java           # Thread-safe WebDriver factory (enum-based)
-    │   │
-    │   ├── pages/
-    │   │   └── LoginPage.java               # Page Object — Login page (fluent API)
-    │   │
-    │   ├── tests/
-    │   │   └── LoginTest.java               # TestNG tests with DDT (@DataProvider)
-    │   │
-    │   ├── stepdefinitions/
-    │   │   ├── Hooks.java                   # Cucumber lifecycle hooks
-    │   │   └── LoginSteps.java              # Cucumber step definitions
-    │   │
-    │   ├── runners/
-    │   │   └── TestRunner.java              # Cucumber-TestNG runner
-    │   │
-    │   └── utils/
-    │       ├── ConfigManager.java           # Properties reader (system prop override)
-    │       ├── DataHelper.java              # JSON test data reader (dot-notation)
-    │       ├── LogHelper.java               # Caller-aware Log4j2 + Allure logging
-    │       ├── ScreenRecorderHelper.java    # Thread-safe screenshot & video capture
-    │       ├── TestListener.java            # TestNG event listener (auto report)
-    │       ├── RetryListener.java           # Auto-apply retry to all tests
-    │       └── RetryAnalyzer.java           # Flaky test retry mechanism
-    │
-    └── resources/
-        ├── config.properties                # Browser, timeout, feature flags
-        ├── testdata.json                    # Test data (nested JSON)
-        ├── testng.xml                       # TestNG suite config (parallel support)
-        ├── log4j2.xml                       # Log4j2 configuration
-        ├── allure.properties                # Allure output directory
-        └── features/
-            └── login.feature                # Cucumber feature file
+src/main/java/com/crm/automation/
+├── core/                              # app-agnostic framework
+│   ├── config/   ConfigSource         # layered config: -D > ENV VAR > env file > defaults
+│   │             FrameworkConfig      # typed accessors (browser(), explicitWait(), ...)
+│   ├── driver/   BrowserType          # enum: options + local driver per browser
+│   │             DriverFactory        # local or RemoteWebDriver (Grid)
+│   │             DriverManager        # ThreadLocal owner, never auto-creates a browser
+│   ├── ui/       BasePage             # base page: composition, not a god class
+│   │             ElementActions       # By-based actions with waits + stale/intercept retry
+│   │             Waiter               # all explicit waits (implicit wait = 0)
+│   ├── data/     JsonDataReader       # JSON -> records/POJOs, cached, dot-paths
+│   ├── reporting/ Attachments, VideoRecorder, AllureEnvironmentWriter
+│   ├── lifecycle/ TestLifecycle       # start/finish shared by TestNG and Cucumber
+│   └── exceptions/ FrameworkException
+└── app/                               # CRM-specific
+    ├── routes/   Routes               # URL paths, relative to base.url
+    ├── pages/    LoginPage, DashboardPage
+    ├── flows/    AuthFlow             # reusable preconditions (loginAsAdmin)
+    ├── models/   Credentials, LoginScenario, LoginOutcome
+    └── data/     TestData             # one entry point for accounts + JSON data
+
+src/test/java/com/crm/automation/
+├── testng/
+│   ├── base/          BaseTest, TestGroups
+│   ├── listeners/     ExecutionListener, ParallelismListener, RetryAnalyzer, RetryTransformer
+│   ├── dataproviders/ LoginDataProvider
+│   └── tests/login/   LoginTest
+└── bdd/
+    ├── context/  ScenarioContext      # per-scenario state, injected by PicoContainer
+    ├── hooks/    Hooks
+    ├── steps/    LoginSteps
+    └── runners/  CucumberTestRunner
+
+src/test/resources/
+├── config/default.properties          # framework defaults
+├── config/env/{dev,staging}.properties
+├── testdata/login.json                # data-driven cases (add rows, no code changes)
+├── features/login/login.feature
+├── suites/{regression,smoke,testng,cucumber}.xml
+├── cucumber.properties, allure.properties, log4j2.xml
 ```
+
+### Key design decisions
+
+| Decision | Why |
+|---|---|
+| Framework code in `src/main`, tests in `src/test` | Clear boundary; core can become a shared library |
+| `By` locators instead of `@FindBy`/PageFactory | Each action re-locates the element → far fewer `StaleElementReferenceException`s |
+| Implicit wait = 0, explicit waits only | Mixing both multiplies timeouts; negative checks use `timeout.short.seconds` |
+| Pages return the next page (`loginAs()` → `DashboardPage`) | Tests read like user journeys |
+| `TestLifecycle` shared by `BaseTest` and Cucumber `Hooks` | Both runners behave identically; evidence is captured **before** the browser quits |
+| `DriverManager.getDriver()` throws if no driver | A late call (e.g. from a listener) can't silently open a new browser |
+| Credentials in config, overridable by env vars | Secrets stay out of git (`USER_ADMIN_PASSWORD` in CI) |
+| PicoContainer DI for Cucumber | No static state between step classes; parallel-safe |
+| No page objects stored in TestNG fields | With `parallel="methods"` all threads share one test instance |
 
 ---
 
-## 🏗 Architecture
+## Configuration
 
-### 1. DriverFactory — Thread-Safe Browser Management
+Resolution order (first match wins):
 
-All `WebDriver` and `WebDriverWait` instances are managed via `ThreadLocal`, enabling **parallel test execution** with complete thread isolation.
+1. JVM system property — `-Dbrowser=firefox`
+2. Environment variable — `BROWSER=firefox` (dots → underscores, upper-case: `USER_ADMIN_PASSWORD`)
+3. `config/env/<env>.properties` (`env` defaults to `dev`)
+4. `config/default.properties`
 
-Browser creation uses a clean **enum + switch expression** pattern:
-
-```java
-public enum BrowserType { CHROME, FIREFOX, EDGE }
-
-private static WebDriver createBrowser(BrowserType type, boolean headless) {
-    return switch (type) {
-        case CHROME -> { /* ... */ yield new ChromeDriver(opts); }
-        case FIREFOX -> { /* ... */ yield new FirefoxDriver(opts); }
-        case EDGE -> { /* ... */ yield new EdgeDriver(opts); }
-    };
-}
-```
-
-### 2. BasePage — Reusable Interaction Layer
-
-30+ methods with built-in explicit waits, automatic retry for `StaleElementReferenceException` and `ElementClickInterceptedException`, and Allure step logging:
-
-```java
-protected void click(WebElement element);
-protected void setText(WebElement element, String text);
-protected void selectByText(WebElement dropdown, String text);
-protected void scrollToElement(WebElement element);
-protected void clickByJs(WebElement element);
-// ... and many more
-```
-
-### 3. Data-Driven Testing
-
-Test data is stored in `testdata.json` with nested structure, accessed via dot-notation:
-
-```java
-DataHelper.get("login.validEmail")     // → "admin@example.com"
-DataHelper.get("security.xssPayload")  // → "<script>alert('xss')</script>"
-```
-
-### 4. Dual Test Framework (TestNG + Cucumber)
-
-- **TestNG tests** (`tests/LoginTest.java`): DDT with `@DataProvider`, `@Severity` annotations
-- **Cucumber tests** (`features/login.feature`): BDD scenarios with Gherkin syntax
-- Both share the same `DriverFactory`, `BasePage`, and Page Objects
-
-### 5. Automatic Reporting (TestListener)
-
-`BaseTest` handles only driver lifecycle. `TestListener` silently handles:
-- 📸 Screenshot capture on failure
-- 🎥 Video recording on failure (via Monte Screen Recorder)
-- 📊 Allure environment properties generation
-
-### 6. Flaky Test Protection (RetryAnalyzer)
-
-Tests that fail due to network latency are automatically retried once before being marked as failed. Applied globally via `RetryListener`.
+| Key | Default | Description |
+|---|---|---|
+| `env` | `dev` | Environment file to load |
+| `base.url` | *(env file)* | Application root URL |
+| `browser` | `chrome` | `chrome` / `firefox` / `edge` |
+| `headless` | `false` | Headless browser |
+| `execution` | `local` | `local` or `remote` (Selenium Grid / cloud) |
+| `grid.url` | `http://localhost:4444` | Grid endpoint when `execution=remote` |
+| `threads` | `3` (pom) | Parallel threads for methods, DDT rows and scenarios |
+| `timeout.explicit.seconds` | `15` | Default explicit wait |
+| `timeout.short.seconds` | `3` | Wait used for "should NOT appear" checks |
+| `timeout.pageload.seconds` | `60` | Page-load timeout |
+| `screenshot.on.fail` | `true` | Screenshot → Allure + `target/screenshots` |
+| `pagesource.on.fail` | `false` | HTML source → Allure |
+| `video.on.fail` | `false` | Desktop recording (local, headed, single thread only) |
+| `retry.count` | `1` | Automatic re-runs of failed tests (`0` disables) |
+| `user.admin.email` / `user.admin.password` | *(env file)* | Admin account |
+| `log.level` | `info` | Framework log level (`-Dlog.level=debug`) |
 
 ---
 
-## 🧪 Test Cases
+## Scaling up
 
-| # | Test Name | Type | Severity |
-|---|-----------|------|----------|
-| TC01 | Login successfully with valid credentials | ✅ Positive | Blocker |
-| TC02 | Verify Dashboard title after login | ✅ Positive | Normal |
-| TC03-TC08 | Login failure with invalid credentials (DDT) | ❌ Negative | Critical |
-| TC09 | Password field should be masked | 🎨 UI | Minor |
-| TC10 | Login button should be visible | 🎨 UI | Minor |
-| TC11 | Login page title check | 🎨 UI | Minor |
-| TC12 | SQL Injection should not bypass login | 🔒 Security | Blocker |
-| TC13 | XSS payload should not bypass login | 🔒 Security | Blocker |
+### Add a new module (e.g. Customers)
+1. `app/routes/Routes` → add `CUSTOMERS = "/admin/clients"`.
+2. `app/pages/CustomersPage extends BasePage` → private `By` locators, public business methods.
+3. Optional `app/flows/CustomerFlow` for multi-page journeys; reuse `AuthFlow.loginAsAdmin()` as precondition.
+4. `testdata/customers.json` + accessor in `TestData`.
+5. Tests: `testng/tests/customers/CustomersTest extends BaseTest` and/or
+   `features/customers/*.feature` + `bdd/steps/CustomerSteps` (inject `ScenarioContext`).
 
-> **Note:** TC03-TC08 use `@DataProvider` — Allure Report counts each data row as a separate test execution.
+Suites pick up new packages (`com.crm.automation.testng.tests.*`) and feature folders automatically.
 
----
+### Add a data-driven case
+Append an object to `testdata/login.json` → `invalidLogins` or `securityPayloads`. No code change.
 
-## ⚙ Configuration
+### Add an environment
+Create `config/env/<name>.properties` with at least `base.url`; run with `-Denv=<name>`.
+Provide secrets through env vars, never commit them.
 
-### `config.properties`
+### Add a browser
+Add a constant to `core/driver/BrowserType` implementing `options()` and `createLocal()`.
 
-```properties
-browser=chrome           # Options: chrome, firefox, edge
-headless=false           # true = headless mode (CI/CD)
-implicit.wait=10         # seconds
-explicit.wait=15         # seconds
-screenshot.on.fail=true  # auto-capture on test failure
-video.on.fail=true       # auto-record on test failure
-```
-
-All properties can be overridden via **system properties** (CLI):
-
+### Run on Selenium Grid
 ```bash
-mvn test -Dbrowser=edge -Dheadless=true
+docker compose up -d --scale chrome=2
+mvn clean test -Pci -Dexecution=remote -Dgrid.url=http://localhost:4444 -Dthreads=6
 ```
 
-### `testdata.json`
-
-```json
-{
-  "urls": { "login": "...", "dashboard": "..." },
-  "login": { "validEmail": "...", "validPassword": "..." },
-  "security": { "sqlInjectionPayload": "...", "xssPayload": "..." }
-}
-```
+### CI
+`.github/workflows/ui-tests.yml` runs the suite headless on Chrome and Firefox (matrix), with
+secrets from `USER_ADMIN_EMAIL` / `USER_ADMIN_PASSWORD`, and uploads Allure results, screenshots and logs.
 
 ---
 
-## 📊 Allure Report
+## Test cases (Login)
 
-After running tests, results are saved to `target/allure-results/`.
+| ID | Test | Type | Groups / tags |
+|---|---|---|---|
+| TC01 | Login with valid credentials | Positive | smoke, regression |
+| TC02 | Dashboard title after login | Positive | regression |
+| TC03–TC08 | Invalid / empty credentials (DDT from `login.json`) | Negative | regression |
+| TC09 | Password field masked | UI | regression, ui |
+| TC10 | Login button visible | UI | smoke, regression, ui |
+| TC11 | Login page title | UI | regression, ui |
+| TC12–TC13 | SQL injection / XSS payloads don't bypass login (DDT) | Security | regression, security |
 
-```bash
-mvn allure:serve    # Opens report in browser
-```
-
-**Report includes:**
-- 📈 **Timeline** — execution duration per test
-- 🔄 **Retries** — auto-retry history for flaky tests
-- 📸 **Screenshots** — auto-captured on failure
-- 🎥 **Videos** — screen recordings on failure (auto-deleted if test passes)
-- 🏷 **Severity** — Blocker / Critical / Normal / Minor labels
-
----
-
-## ❓ FAQ
-
-### How to run tests in parallel?
-
-Already configured! See `testng.xml`:
-
-```xml
-<suite parallel="methods" thread-count="3">
-```
-
-The entire framework is **100% thread-safe** via `ThreadLocal`.
-
-### How to switch browsers?
-
-Edit `config.properties`:
-```properties
-browser=firefox
-```
-
-Or override via CLI:
-```bash
-mvn test -Dbrowser=edge
-```
-
-### How to run headless on CI/CD?
-
-```bash
-mvn clean test -Dheadless=true
-```
-
-### Video recording fails on headless Linux server?
-
-Monte Screen Recorder requires a GUI environment. Disable it:
-```properties
-video.on.fail=false
-```
-
-### Where are screenshots and videos stored?
-
-| Type | Path | Allure |
-|------|------|--------|
-| Screenshot | `target/screenshots/` | ✅ Auto-attached |
-| Video | `target/videos/` | ✅ Auto-attached |
+Cucumber (`features/login/login.feature`) covers the same journeys in Gherkin (`@smoke`, `@regression`, `@login`).
+Manual test case source: [docs/login_test_cases.txt](docs/login_test_cases.txt).
 
 ---
 
-## 📦 Tech Stack
+## Reports & evidence
 
-| Library | Version | Role |
-|---------|---------|------|
-| Java | 17 | Language |
-| Maven | 3.8+ | Build tool |
-| Selenium | 4.27.0 | Browser automation (Selenium Manager built-in) |
-| TestNG | 7.10.2 | Test framework |
-| Cucumber | 7.18.0 | BDD framework |
-| Allure | 2.29.0 | Test reporting |
-| Log4j2 | 2.23.1 | Logging |
-| Gson | 2.11.0 | JSON data reader |
-| Monte Screen Recorder | 0.7.7.0 | Screen video recording |
+| Output | Location |
+|---|---|
+| Allure results | `target/allure-results` → `mvn allure:serve` |
+| Screenshots on failure | Allure (test's *Tear down* section) + `target/screenshots/` |
+| Cucumber HTML / JSON | `target/cucumber-reports/` |
+| Logs (with test name per line) | console + `target/logs/automation.log` |
+| Videos (if enabled) | Allure + `target/videos/` |
+
+---
+
+## Tech stack
+
+| Library | Version |
+|---|---|
+| Java | 17 |
+| Selenium | 4.35.0 |
+| TestNG | 7.11.0 |
+| Cucumber (+ PicoContainer) | 7.26.0 |
+| Allure | 2.29.1 |
+| AssertJ | 3.27.4 |
+| Log4j2 | 2.24.3 |
+| Gson | 2.11.0 |
+| Monte Screen Recorder | 0.7.7.0 |
